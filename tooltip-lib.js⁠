@@ -1,0 +1,37 @@
+// Đợi HTML tải xong hoàn toàn
+document.addEventListener("DOMContentLoaded", function () {
+    // Tạo phần tử pop-up ẩn sẵn trong trang
+    const popup = document.createElement("div");
+    popup.style.position = "absolute";
+    popup.style.padding = "6px 10px";
+    popup.style.background = "#333";
+    popup.style.color = "#fff";
+    popup.style.borderRadius = "4px";
+    popup.style.fontSize = "12px";
+    popup.style.display = "none";
+    popup.style.zIndex = "1000";
+    popup.style.pointerEvents = "none"; // Tránh bị lag khi chuột đè lên pop-up
+    document.body.appendChild(popup);
+
+    // Tìm tất cả các phần tử có thuộc tính 'data-tooltip'
+    const targets = document.querySelectorAll("[data-tooltip]");
+
+    targets.forEach(target => {
+        // Khi rê chuột vào
+        target.addEventListener("mouseenter", function (e) {
+            popup.innerText = this.getAttribute("data-tooltip");
+            popup.style.display = "block";
+        });
+
+        // Khi di chuyển chuột bên trong phần tử
+        target.addEventListener("mousemove", function (e) {
+            popup.style.left = (e.pageX + 10) + "px"; // Cách chuột 10px
+            popup.style.top = (e.pageY + 10) + "px";
+        });
+
+        // Khi rời chuột ra ngoài
+        target.addEventListener("mouseleave", function () {
+            popup.style.display = "none";
+        });
+    });
+});
