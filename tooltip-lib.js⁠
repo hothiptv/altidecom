@@ -1,37 +1,223 @@
 // Đợi HTML tải xong hoàn toàn
 document.addEventListener("DOMContentLoaded", function () {
-    // Tạo phần tử pop-up ẩn sẵn trong trang
-    const popup = document.createElement("div");
-    popup.style.position = "absolute";
-    popup.style.padding = "6px 10px";
-    popup.style.background = "#333";
-    popup.style.color = "#fff";
-    popup.style.borderRadius = "4px";
-    popup.style.fontSize = "12px";
-    popup.style.display = "none";
-    popup.style.zIndex = "1000";
-    popup.style.pointerEvents = "none"; // Tránh bị lag khi chuột đè lên pop-up
-    document.body.appendChild(popup);
+    
+    // 1. CHÈN THE META ĐỂ CHỐNG ZOOM MÀN HÌNH
+    let metaZoom = document.querySelector('meta[name="viewport"]');
+    if (!metaZoom) {
+        metaZoom = document.createElement('meta');
+        metaZoom.name = 'viewport';
+        document.head.appendChild(metaZoom);
+    }
+    metaZoom.content = 'width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no';
 
-    // Tìm tất cả các phần tử có thuộc tính 'data-tooltip'
-    const targets = document.querySelectorAll("[data-tooltip]");
+    // 2. TỰ ĐỘNG CHÈN CSS STYLE CHO TOÀN BỘ UI (Editor, Popup, Preview, Close Bar)
+    const style = document.createElement("style");
+    style.innerHTML = `
+        * { box-sizing: border-box; }
+        body, html { margin: 0; padding: 0; width: 100%; height: 100%; overflow: hidden; font-family: sans-serif; }
+        
+        /* Layout chính của Trình biên tập */
+        .editor-container { display: table; width: 100%; height: 100vh; background: #1e1e1e; position: relative; }
+        .editor-header { display: table-row; height: 50px; background: #2d2d2d; }
+        .header-content { display: table-cell; vertical-align: middle; padding: 0 15px; }
+        .btn-run { background: #2ecc71; color: white; border: none; padding: 8px 20px; font-size: 14px; border-radius: 4px; cursor: pointer; font-weight: bold; }
+        .btn-run:hover { background: #27ae60; }
+        
+        /* Khung nhập code */
+        .editor-main { display: table-row; height: calc(100vh - 50px); }
+        .editor-wrapper { display: table-cell; position: relative; width: 100%; height: 100%; }
+        .code-editor-box { display: table; width: 100%; height: 100%; }
+        
+        /* Cột số dòng (Line Numbers) */
+        .line-numbers { display: table-cell; width: 45px; background: #1e1e1e; color: #858585; text-align: right; padding-right: 10px; font-family: 'Courier New', Courier, monospace; font-size: 15px; line-height: 22px; user-select: none; border-right: 1px solid #3c3c3c; padding-top: 10px; vertical-align: top; }
+        
+        /* Khung Input nhập Code */
+        .code-input-cell { display: table-cell; vertical-align: top; background: #1e1e1e; position: relative; }
+        .code-input { width: 100%; height: 100%; background: transparent; color: #d4d4d4; border: none; resize: none; outline: none; font-family: 'Courier New', Courier, monospace; font-size: 15px; line-height: 22px; padding: 10px; tab-size: 4; }
+        
+        /* Pop-up gợi ý nhỏ (Autocomplete) */
+        .suggestion-popup { position: absolute; background: #252526; border: 1px solid #454545; box-shadow: 0 4px 10px rgba(0,0,0,0.5); z-index: 99999; display: none; border-radius: 4px; overflow: hidden; width: 120px; }
+        .suggestion-item { padding: 6px 12px; color: #cccccc; font-family: sans-serif; font-size: 13px; cursor: pointer; }
+        .suggestion-item:hover, .suggestion-item.active { background: #0747a6; color: white; }
+        
+        /* Giao diện Màn hình chạy kết quả (Preview UI) */
+        .preview-overlay { position: fixed; top: 0; left: 0; width: 100%; height: 100%; background: #ffffff; z-index: 100000; display: none; }
+        .preview-exit-bar { width: 100%; height: 40px; background: #333333; display: table; padding: 0 15px; }
+        .exit-cell { display: table-cell; vertical-align: middle; text-align: right; }
+        .btn-exit { background: #e74c3c; color: white; border: none; padding: 5px 15px; border-radius: 4px; cursor: pointer; font-size: 13px; }
+        .btn-exit:hover { background: #c0392b; }
+        .preview-iframe { width: 100%; height: calc(100% - 40px); border: none; background: white; }
+    `;
+    document.head.appendChild(style);
 
-    targets.forEach(target => {
-        // Khi rê chuột vào
-        target.addEventListener("mouseenter", function (e) {
-            popup.innerText = this.getAttribute("data-tooltip");
-            popup.style.display = "block";
+    // 3. TẠO TOÀN BỘ CẤU TRÚC HTML CHO EDITOR
+    const container = document.createElement("div");
+    container.className = "editor-container";
+    container.innerHTML = `
+        <div class="editor-header">
+            <div class="header-content">
+                <button class="btn-run" id="runBtn">▶ Chạy Code</button>
+            </div>
+        </div>
+        <div class="editor-main">
+            <div class="editor-wrapper">
+                <div class="code-editor-box">
+                    <div class="line-numbers" id="lineNums">1</div>
+                    <div class="code-input-cell">
+                        <textarea class="code-input" id="codeInput" placeholder="Nhập mã HTML vào đây..."></textarea>
+                        <div class="suggestion-popup" id="sugPopup"></div>
+                    </div>
+                </div>
+            </div>
+        </div>
+        <div class="preview-overlay" id="previewOverlay">
+            <div class="preview-exit-bar">
+                <div class="exit-cell">
+                    <button class="btn-exit" id="exitBtn">✖ Exit</button>
+                </div>
+            </div>
+            <iframe class="preview-iframe" id="previewFrame"></iframe>
+        </div>
+    `;
+    document.body.appendChild(container);
+
+    // LẤY CÁC PHẦN TỬ ĐỂ XỬ LÝ LOGIC
+    const codeInput = document.getElementById("codeInput");
+    const lineNums = document.getElementById("lineNums");
+    const sugPopup = document.getElementById("sugPopup");
+    const runBtn = document.getElementById("runBtn");
+    const previewOverlay = document.getElementById("previewOverlay");
+    const previewFrame = document.getElementById("previewFrame");
+    const exitBtn = document.getElementById("exitBtn");
+
+    // Danh sách gợi ý khi gõ chữ 'h'
+    const suggestions = [
+        { text: "head", tag: "<head>\n\t\n</head>" },
+        { text: "html", tag: "<html>\n\t\n</html>" },
+        { text: "hel",  tag: "<h1>\n\t\n</h1>" } // Giả lập thẻ hel thành h1 cho hợp lệ HTML
+    ];
+    let activeIndex = 0;
+
+    // A. CẬP NHẬT SỐ DÒNG BÊN TRÁI
+    function updateLineNumbers() {
+        const lines = codeInput.value.split("\n").length;
+        let numHTML = "";
+        for (let i = 1; i <= lines; i++) {
+            numHTML += i + "<br>";
+        }
+        lineNums.innerHTML = numHTML;
+    }
+    codeInput.addEventListener("input", updateLineNumbers);
+    codeInput.addEventListener("scroll", function() {
+        lineNums.scrollTop = codeInput.scrollTop;
+    });
+
+    // B. LOGIC GỢI Ý POP-UP KHI GÕ CHỮ 'H'
+    codeInput.addEventListener("keyup", function (e) {
+        // Bỏ qua các phím điều hướng mũi tên và Enter
+        if (["ArrowUp", "ArrowDown", "Enter", "Escape"].includes(e.key)) return;
+
+        const value = codeInput.value;
+        const selStart = codeInput.selectionStart;
+        
+        // Lấy ký tự vừa gõ trước con trỏ
+        const lastChar = value.substring(selStart - 1, selStart);
+
+        if (lastChar.toLowerCase() === "h") {
+            showPopup();
+        } else if (e.key === "Backspace" || lastChar === "") {
+            hidePopup();
+        }
+    });
+
+    function showPopup() {
+        sugPopup.innerHTML = "";
+        suggestions.forEach((sug, index) => {
+            const item = document.createElement("div");
+            item.className = "suggestion-item" + (index === activeIndex ? " active" : "");
+            item.innerText = sug.text;
+            
+            // Khi click chuột vào gợi ý
+            item.addEventListener("click", function() {
+                insertTag(sug.tag);
+            });
+            sugPopup.appendChild(item);
         });
 
-        // Khi di chuyển chuột bên trong phần tử
-        target.addEventListener("mousemove", function (e) {
-            popup.style.left = (e.pageX + 10) + "px"; // Cách chuột 10px
-            popup.style.top = (e.pageY + 10) + "px";
-        });
+        // Định vị vị trí pop-up ngay dưới con trỏ chuột (tính tương đối đơn giản trong khung nhập)
+        sugPopup.style.left = "10px";
+        sugPopup.style.top = "30px";
+        sugPopup.style.display = "block";
+    }
 
-        // Khi rời chuột ra ngoài
-        target.addEventListener("mouseleave", function () {
-            popup.style.display = "none";
+    function hidePopup() {
+        sugPopup.style.display = "none";
+    }
+
+    // C. CHÈN THẺ VÀ ĐƯA CON TRỎ VÀO GIỮA DÒNG
+    function insertTag(tagTemplate) {
+        const value = codeInput.value;
+        const selStart = codeInput.selectionStart;
+
+        // Xóa chữ 'h' vừa gõ và chèn template thẻ vào
+        const newValue = value.substring(0, selStart - 1) + tagTemplate + value.substring(selStart);
+        codeInput.value = newValue;
+
+        // Tính toán vị trí để đưa con trỏ vào GIỮA hai thẻ (chỗ dòng \t)
+        const lines = tagTemplate.split("\n");
+        const offsetToCenter = lines[0].length + 2; // Độ dài thẻ mở + ký tự xuống dòng + tab
+        const newCursorPos = selStart - 1 + offsetToCenter;
+
+        codeInput.focus();
+        codeInput.setSelectionRange(newCursorPos, newCursorPos);
+        
+        hidePopup();
+        updateLineNumbers();
+    }
+
+    // ĐIỀU HƯỚNG PHÍM TRÊN POPUP (Mũi tên lên/xuống và Enter để chọn)
+    codeInput.addEventListener("keydown", function(e) {
+        if (sugPopup.style.display === "block") {
+            if (e.key === "ArrowDown") {
+                e.preventDefault();
+                activeIndex = (activeIndex + 1) % suggestions.length;
+                renderSelection();
+            } else if (e.key === "ArrowUp") {
+                e.preventDefault();
+                activeIndex = (activeIndex - 1 + suggestions.length) % suggestions.length;
+                renderSelection();
+            } else if (e.key === "Enter") {
+                e.preventDefault();
+                insertTag(suggestions[activeIndex].tag);
+            } else if (e.key === "Escape") {
+                hidePopup();
+            }
+        }
+    });
+
+    function renderSelection() {
+        const items = sugPopup.querySelectorAll(".suggestion-item");
+        items.forEach((item, index) => {
+            if (index === activeIndex) item.classList.add("active");
+            else item.classList.remove("active");
         });
+    }
+
+    // D. ĐÓNG/MỞ UI CHẠY KẾT QUẢ
+    runBtn.addEventListener("click", function() {
+        const code = codeInput.value;
+        // Gán code vào iframe để chạy trực tiếp HTML/CSS/JS
+        const dst = previewFrame.contentDocument || previewFrame.contentWindow.document;
+        dst.open();
+        dst.write(code);
+        dst.close();
+
+        // Hiện màn hình UI Preview full màn hình
+        previewOverlay.style.display = "block";
+    });
+
+    exitBtn.addEventListener("click", function() {
+        // Ẩn màn hình UI Preview đi
+        previewOverlay.style.display = "none";
     });
 });
